@@ -52,6 +52,7 @@ VALID_LABELS = {
     "f06_drafts", "f07_mood", "f08_journal", "f09_activities", "f10_signal",
     "f11_supporters", "f12_appointments", "f13_help", "f14_surveys",
     "f15_privacy", "admin_core", "ops_core",
+    "f16_classroom",
 }
 unknown = [name for name in _requested if name not in VALID_LABELS]
 if unknown:
@@ -61,10 +62,15 @@ if unknown:
 # feature module; other known substrate deps resolved here so feature branches
 # test standalone with one command.
 HARNESS_DEPS = {
-    "f15_privacy": ["f01_identity"],
+    # F15 (round 2): production adapters/wiring tests consume the domains it
+    # adapts — F01 sessions/reader, F07/F08 share tables, F14 research store,
+    # F13 help (consent independence check). Presence-guarded for branches
+    # that predate those packages.
+    "f15_privacy": ["f01_identity", "f07_mood", "f08_journal", "f14_surveys",
+                    "f13_help"],
     "f07_mood": ["f01_identity", "f15_privacy"],
     "f08_journal": ["f01_identity", "f15_privacy"],
-    "f05_inbox": ["f01_identity"],
+    "f05_inbox": ["f01_identity", "f11_supporters"],
     "f03_cards": ["f01_identity", "f05_inbox"],
     "f04_ai": ["f01_identity", "f06_drafts"],
     "f06_drafts": ["f01_identity"],
@@ -77,6 +83,7 @@ HARNESS_DEPS = {
     "f14_surveys": ["f01_identity"],
     "admin_core": ["f01_identity", "f15_privacy"],
     "ops_core": ["f15_privacy"],
+    "f16_classroom": ["f01_identity"],
 }
 import importlib.util as _ilu
 
@@ -134,6 +141,7 @@ else:
     raise RuntimeError(f"FB_TEST_DB must be sqlite or mysql, got {DB_ENGINE}")
 
 AUTH_USER_MODEL = "labusers.User"
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["harness.auth.AlwaysChallengeAuthentication"],
@@ -142,7 +150,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "family_bridge_core.drf.fb_exception_handler",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"invite_claim": "30/hour", "send_message": "60/hour", "ai_refine": "30/hour", "survey_report": "20/hour"},
+    "DEFAULT_THROTTLE_RATES": {"invite_claim": "30/hour", "send_message": "60/hour", "ai_refine": "30/hour", "survey_report": "20/hour", "class_login": "200/hour"},
     "UNAUTHENTICATED_USER": None,
 }
 

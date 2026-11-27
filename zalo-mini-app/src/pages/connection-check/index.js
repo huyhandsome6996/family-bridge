@@ -4,6 +4,10 @@
 // (bật rõ ràng) cho phép chọn kịch bản ok/error/timeout qua ctx.rebuildAdapter;
 // production KHÔNG có nút giả lập. destroy() huỷ mọi cập nhật đang chờ.
 //
+// Restyle Stitch M23: hero trạng thái một cột (loading/success/unavailable/
+// lỗi), checklist tự kiểm tra mạng chung trung thực cho lỗi mạng/timeout —
+// KHÔNG latency/TLS/mã HTTP/máy chủ bảo trì khi API không cung cấp nguồn.
+//
 // Phân loại lỗi: CHỈ đọc thuộc tính `kind` của ApiError (không suy loại từ
 // status 0, không dò câu thông báo). Năm loại:
 //   - "timeout"          -> "Kết nối quá thời gian chờ" (AbortError từ timer client).
@@ -15,11 +19,19 @@
 import { h, clear } from "../../app/dom.js";
 import {
   createButton,
+  createIcon,
   createStatusBadge,
   createErrorState,
   createSkeleton,
   createTopBar,
 } from "../../components/index.js";
+// ADR-1 (task 18-a): errorKind/messageOf/failureFor chuyển về shared —
+// mapping lỗi GIỐNG HỆT cho mini app và web (nguồn duy nhất).
+import {
+  errorKind,
+  failureFor,
+  messageOf,
+} from "../../../../packages/family_bridge_shared/src/connection-check.js";
 
 const SCENARIOS = [
   { key: "ok", label: "Giả lập: thành công" },
@@ -27,58 +39,29 @@ const SCENARIOS = [
   { key: "timeout", label: "Giả lập: timeout" },
 ];
 
+// Checklist 3 bước (frame M23) — lời khuyên mạng CHUNG, không chẩn đoán sai:
+// dùng cho mọi trạng thái lỗi để không dính cụm từ "quá thời gian" vào các
+// trạng thái không phải timeout (assertion SC3/SC10).
+const NETWORK_STEPS = [
+  "Kiểm tra sóng Wi-Fi hoặc dữ liệu di động trên điện thoại của bạn.",
+  "Thử mở một trang tin hoặc cửa sổ chat khác trong Zalo để xem mạng có ổn định.",
+  "Khi đường truyền đã ổn định, bấm Thử lại bên dưới để kiểm tra lại kết nối.",
+];
+
 function readState(store) {
   if (store && typeof store.getState === "function") return store.getState();
   return store || {};
 }
 
-function errorKind(error) {
-  // Fallback an toàn: lỗi không có `kind` (ApiError cũ, Error thường) là
-  // "unknown" — rơi vào nhánh lỗi chung, KHÔNG BAO GIỜ nhánh timeout.
-  return error && typeof error.kind === "string" ? error.kind : "unknown";
-}
-
-function messageOf(error, fallback) {
-  if (error && typeof error.message === "string" && error.message.trim()) {
-    return error.message;
-  }
-  return fallback;
-}
-
-/** Chọn nội dung ErrorState theo `kind` của lỗi — không suy loại từ status/message. */
-function failureFor(error) {
-  switch (errorKind(error)) {
-    case "timeout":
-      return {
-        title: "Kết nối quá thời gian chờ",
-        description: "Máy chủ không phản hồi trong thời gian cho phép. Vui lòng thử lại.",
-      };
-    case "configuration":
-      // Màn kiểm tra kỹ thuật: được phép nêu tên biến cấu hình.
-      return {
-        title: "Chưa cấu hình địa chỉ máy chủ",
-        description: messageOf(
-          error,
-          "Ứng dụng chưa biết địa chỉ máy chủ. Cần cấu hình địa chỉ backend khi build trước khi kiểm tra kết nối.",
-        ),
-      };
-    case "network":
-      return {
-        title: "Chưa kết nối được máy chủ",
-        description: messageOf(error, "Không tiếp cận được máy chủ. Kiểm tra mạng rồi thử lại."),
-      };
-    case "invalid_response":
-      return {
-        title: "Không kiểm tra được kết nối",
-        description: messageOf(error, "Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại sau."),
-      };
-    default:
-      // "http", "unknown" (ApiError cũ không kind, Error thường) — lỗi chung.
-      return {
-        title: "Không kiểm tra được kết nối",
-        description: messageOf(error, "Không thể hoàn tất yêu cầu. Vui lòng thử lại sau."),
-      };
-  }
+function renderSteps() {
+  return h("div", { class: "fbc-steps" },
+    h("p", { class: "fbc-steps__title" }, "3 bước tự kiểm tra nhanh"),
+    NETWORK_STEPS.map((text, index) =>
+      h("div", { class: "fbc-steps__row" },
+        h("span", { class: "fbc-steps__n", "aria-hidden": "true" }, String(index + 1)),
+        h("span", { class: "fbc-steps__text" }, text),
+      )),
+  );
 }
 
 export const page = {
@@ -114,27 +97,44 @@ export const page = {
 
     function renderLoading() {
       clear(body);
-      body.appendChild(createSkeleton({ variant: "card", count: 1 }));
+      body.appendChild(
+        h("div", { class: "fbc-status-hero" },
+          h("span", { class: "fbc-status-hero__icon", "aria-hidden": "true" },
+            createIcon({ name: "timer", size: 28 })),
+          createSkeleton({ variant: "line", count: 1 }),
+        ),
+      );
       body.appendChild(h("p", { role: "status" }, "Đang kiểm tra kết nối với máy chủ…"));
     }
 
     function renderSuccess() {
       clear(body);
-      body.appendChild(h("h2", { class: "fb-page__heading" }, "Kết quả kiểm tra"));
-      body.appendChild(createStatusBadge({ tone: "success", label: "Đã kết nối tới máy chủ" }));
       body.appendChild(
-        h("p", {}, "Máy chủ đang hoạt động bình thường. Bạn có thể quay lại và tiếp tục sử dụng."),
-      );
-      body.appendChild(
-        createButton({
-          label: "Về trang chủ",
-          variant: "ghost",
-          onClick: () => ctx.navigate(homePath),
-        }),
+        h("div", { class: "fbc-status-hero" },
+          h("span", {
+            class: "fbc-status-hero__icon fbc-status-hero__icon--success",
+            "aria-hidden": "true",
+          }, createIcon({ name: "check_circle", size: 28, fill: true })),
+          createStatusBadge({ tone: "success", label: "Đã kết nối tới máy chủ" }),
+          h("p", { class: "fbc-status-hero__desc" },
+            "Máy chủ đang hoạt động bình thường. Bạn có thể quay lại và tiếp tục sử dụng."),
+          h("div", { class: "fbc-status-hero__actions" },
+            createButton({
+              label: "Về trang chủ",
+              variant: "primary",
+              onClick: () => ctx.navigate(homePath),
+            }),
+            createButton({
+              label: "Kiểm tra lại",
+              variant: "ghost",
+              onClick: () => run(),
+            }),
+          ),
+        ),
       );
     }
 
-    function renderFailure({ title, description }) {
+    function renderFailure({ title, description, showSteps = false }) {
       clear(body);
       body.appendChild(
         createErrorState({
@@ -144,6 +144,9 @@ export const page = {
           onRetry: () => run(),
         }),
       );
+      // Checklist chỉ mang tính gợi ý mạng chung — không suy ra nguyên nhân
+      // phía máy chủ (không latency/mã lỗi/bảo trì khi API không nói).
+      if (showSteps) body.appendChild(renderSteps());
     }
 
     function run() {
@@ -151,14 +154,14 @@ export const page = {
       renderLoading();
 
       Promise.resolve()
-        .then(() => ctx.adapter.getBackendHealth())
+        .then(() => ctx.adapter.getBackendHealth(15000))
         .then((health) => {
           if (cancelled || current !== runId) return null;
           if (health !== "ok") {
             return { kind: "error", error: new Error("Không xác định được trạng thái máy chủ. Vui lòng thử lại.") };
           }
           return Promise.resolve()
-            .then(() => ctx.adapter.getBackendReady())
+            .then(() => ctx.adapter.getBackendReady(15000))
             .then((ready) => {
               if (cancelled || current !== runId) return null;
               if (ready === "ok") return { kind: "success" };
@@ -175,6 +178,7 @@ export const page = {
             renderFailure({
               title: "Máy chủ chưa sẵn sàng",
               description: "Máy chủ đang chạy nhưng chưa sẵn sàng phục vụ. Vui lòng thử lại sau ít phút.",
+              showSteps: true,
             });
           } else {
             renderFailure({
@@ -185,19 +189,25 @@ export const page = {
         })
         .catch((error) => {
           if (cancelled || current !== runId) return;
-          renderFailure(failureFor(error));
+          const failure = failureFor(error);
+          // Checklist mạng chung cho lỗi MẠNG/TIMEOUT thật (kind từ ApiError —
+          // không dò message; lỗi khác vẫn chỉ hiện trạng thái lỗi thuần).
+          const kind = errorKind(error);
+          renderFailure({ ...failure, showSteps: kind === "network" || kind === "timeout" });
         });
     }
 
     // Bảng kịch bản demo — chỉ hiển thị khi demo mode bật rõ ràng.
     if (state.demoMode) {
-      const demoPanel = h("div", { class: "fb-conncheck__demo" },
-        h("p", { class: "fb-page__note" },
-          "Bạn đang ở chế độ xem trước. Chọn kịch bản để thử các trạng thái của màn này:",
-        ),
+      const demoPanel = h("div", { class: "fbc-demo-strip" },
+        h("p", { class: "fbc-demo-strip__title" }, "Chế độ xem trước"),
+        h("p", { class: "fbc-demo-strip__note" },
+          "Bạn đang ở chế độ dữ liệu minh họa. Chọn kịch bản để thử các trạng thái của màn này."),
+        h("div", { class: "fbc-demo-strip__actions" }),
       );
+      const actions = demoPanel.querySelector(".fbc-demo-strip__actions");
       for (const scenario of SCENARIOS) {
-        demoPanel.appendChild(
+        actions.appendChild(
           createButton({
             label: scenario.label,
             variant: "ghost",
@@ -212,6 +222,20 @@ export const page = {
       }
       root.appendChild(demoPanel);
     }
+
+    // Trợ giúp luôn truy cập được (frame M23) — link tĩnh tới #/help.
+    root.appendChild(
+      h("section", { class: "fbc-help-pointer" },
+        h("span", { class: "fbc-help-pointer__icon", "aria-hidden": "true" },
+          createIcon({ name: "support_agent", size: 20 })),
+        h("span", { class: "fbc-help-pointer__text" },
+          h("span", { class: "fbc-help-pointer__title" }, "Gặp khó khăn khác?"),
+          h("span", { class: "fbc-help-pointer__hint" },
+            "Trang Tìm trợ giúp luôn mở, không cần đăng nhập."),
+        ),
+        h("a", { class: "fb-btn fb-btn--ghost", href: "#/help" }, "Tìm trợ giúp"),
+      ),
+    );
 
     run();
     return root;

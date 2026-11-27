@@ -1,5 +1,18 @@
 # Family Bridge project instructions
 
+## Branch reorganization (2026-10-15 — current work-assignment source)
+
+On 15 October 2026 the remote branches were reorganized: the 15 feature work
+units now live on `tinh-nang/fxx-...` branches plus one temporary maintenance
+branch `bao-tri/chong-trung-mysql-tidb-us004` (W036); all legacy `feat/*`,
+`chore/*`, `codex/*`, `fix/*`, `review/*` branches were deleted after
+preserving their work (evidence and recovery: `docs/project/branch-reorganization/legacy-branches.json`).
+Ownership, per-feature paths, temporary locks and readiness: `docs/project/branch-reorganization/branches.json`.
+Shared-file integration is coordinated by the lead: `docs/project/branch-reorganization/shared-integration.md`.
+These supersede the branch-related parts of `docs/project/full-build/plan.md`,
+`ownership.md` and `branch-manifest.json` (dated supersede notes inside those
+files); business/security rules there remain in force.
+
 ## Frontend stack update (2026-10-11 — supersedes React/zmp-ui for new frontend work)
 
 On 11 October 2026 the repository owner finalized the frontend stack for all
@@ -41,6 +54,14 @@ Use a focused commit and fast-forward update with the expected main SHA; never f
 
 This policy does not authorize merging application code, dependencies, migrations, runtime/deployment configuration or mixed code/documentation PRs. Extract documentation and its minimal checks from mixed PRs; keep application changes in their own reviewed branch/PR. Keep statements about implemented features scoped to the branch/commit containing the code.
 
+## Admin-provisioned classroom pairs (18 October 2026 — F16 CAP-23 + consent screens)
+
+Huy's written decision of 18 October 2026 (delivered in the ANTIGRAVITY-ADMIN-PAIRING-CONSENT bundle) authorizes:
+1. A focused, verified change implementing admin-provisioned parent-student pairs (backend provenance + admin API + web admin screen + backfill tooling + tests + their indispensable docs/registry updates) delivered DIRECTLY to latest main — fast-forward only, no force push, after repo checks (feature suites, wiring, docs checker, client tests/build). This is an explicit exception to the "documentation-only direct-main" rule above; the exception covers exactly this scoped work, not unrelated application changes.
+2. The consent Stitch redesign for web and Zalo Mini App stays on its own reviewable branch/PR (codex/consent-stitch-responsive) because web ownership overlaps other contributors.
+
+Invariant updates recorded as DEC-24/WF-25/CAP-23 (see decision-register, admin-capabilities, workflow-rules and the dated supersede notes in project-scope/state-machines/access-matrix/user-flows): an administrator holding the named capability `classroom.provision` with REAL scope (global, or school matching class_ref exactly) creates an ACTIVE canonical Connection the moment the paired row is saved; end users do not confirm classroom pairing when accounts are provisioned this way. Still true and untouched: bilateral confirmation for voluntary invites/agreements (F02), no consent recorded on behalf of users, no private-data grants, revoke never auto-revives on re-import, F15 deletion hooks keep working, is_staff/superuser never bypass capability checks.
+
 ## Performance and data safety
 
 - Apply the mandatory rules in `docs/engineering/dsa-rules.md`. Prefer bounded, simple solutions; do not add sophisticated algorithms, caches or infrastructure without workload evidence.
@@ -52,7 +73,7 @@ This policy does not authorize merging application code, dependencies, migration
 - Apply SEC-01..SEC-30 according to scope. Record actual control status/evidence; do not call documents or scaffold a security certification. Never use, echo or commit credentials exposed in chat/logs. Local synthetic tests are authorized by the task; production/third-party scans and destructive load tests need separate explicit scope.
 
 - The current product scope is `docs/project-scope.md` (15 features, voluntary activities, 5-minute pause). User instructions override older DOCX or copied project text.
-- Implement Django/DRF backend and the existing React Zalo Mini App. Do not start standalone web or React Native clients in this phase.
+- Implement Django/DRF backend, the Zalo Mini App (`zalo-mini-app/`) and, since the 2026-10-16 web separation, the standalone web app (`web/`) sharing `packages/family_bridge_shared/` with it (see `docs/handover/web-miniapp-separation/architecture.md`). Do not start React Native or other additional clients in this phase.
 - Keep domain modules and migrations owned by each US. Route registration/settings/shared contract changes belong in a small coordinated PR.
 - Link a Trello US in code PRs where applicable; documentation-only tasks follow the direct-main policy above. Read its acceptance criteria and predecessors. Use the latest main after predecessors merge; mocks do not prove integration.
 - Never trust client-provided Zalo identity or admin flags. Verify provider credentials server-side before issuing application tokens. Default-deny APIs also require object-level authorization.

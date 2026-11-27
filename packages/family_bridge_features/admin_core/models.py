@@ -36,8 +36,17 @@ CAP_CAPS_GRANT = "caps.grant"
 CAP_SETTINGS_MANAGE = "settings.manage"
 CAP_AUDIT_READ = "audit.read"
 CAP_DASHBOARD_READ = "dashboard.read"
+# CAP-23 (bo sung 18/10/2026 — admin-provisioned pairs): cap phat/nap cap
+# tai khoan lop HS/PH thanh ket noi ACTIVE. Scope "school" cua grant
+# giam scope_ref = class_ref cu the; grant "global" mo rong moi lop.
+# So huu nghiep vu: f16_classroom.services.admin_provision.
+CAP_CLASSROOM_PROVISION = "classroom.provision"
+CAP_APPOINTMENT_HANDLE = "appointment.handle"
+CAP_APPOINTMENT_ASSIGN = "appointment.assign"
 KNOWN_CAPABILITIES = (CAP_CONTENT_MANAGE, CAP_CONTENT_PUBLISH, CAP_CAPS_GRANT,
-                      CAP_SETTINGS_MANAGE, CAP_AUDIT_READ, CAP_DASHBOARD_READ)
+                      CAP_SETTINGS_MANAGE, CAP_AUDIT_READ, CAP_DASHBOARD_READ,
+                      CAP_CLASSROOM_PROVISION, CAP_APPOINTMENT_HANDLE,
+                      CAP_APPOINTMENT_ASSIGN)
 
 CONTENT_DRAFT = "draft"
 CONTENT_PUBLISHED = "published"
@@ -114,6 +123,12 @@ class ContentItem(models.Model):
 
     class Meta:
         app_label = "admin_core"
+        # Already created by 0002_content_key_revision_unique. Keep model
+        # metadata aligned so makemigrations cannot silently propose its removal.
+        constraints = [
+            models.UniqueConstraint(fields=["content_key", "revision"],
+                                    name="uniq_content_key_revision"),
+        ]
         indexes = [
             models.Index(fields=["status", "updated_at"]),
         ]

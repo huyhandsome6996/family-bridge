@@ -4,6 +4,8 @@
 // happy-dom globals PHẢI được gắn TRƯỚC khi import động pages.
 
 // ---------------------------------------------------------------- globals
+import { register } from "node:module";
+await register(new URL("./asset-hook.mjs", import.meta.url));
 const { Window } = await import("happy-dom");
 const domWindow = new Window({ url: "https://localhost/?demo=1" });
 
@@ -178,13 +180,18 @@ describe("Page contract (shape)", () => {
 });
 
 describe("Render không throw + copy bắt buộc", () => {
-  it("U01 welcome: CTA 'Bắt đầu' + liên kết 'Tìm trợ giúp' luôn hiển thị", () => {
-    const { ctx } = makeCtx({});
+  it("U01 welcome (Stitch): CTA 'Tiếp tục để đăng nhập' + liên kết Trợ giúp luôn hiển thị", () => {
+    const { ctx, navigateCalls } = makeCtx({});
     const { host, el } = mount(pages.welcome, ctx);
     const text = textOf(el);
     assert.ok(text.includes("Family Bridge"));
-    assert.ok(text.includes("Nhịp cầu lắng nghe giữa học sinh và người đồng hành."));
-    assert.ok(findButton(el, "Bắt đầu"));
+    assert.ok(text.includes("Mở lời nhẹ nhàng, gần nhau hơn"), "headline Stitch phải có");
+    assert.ok(text.includes("Cam kết bảo mật & ranh giới"), "thẻ cam kết phải có");
+    // CTA chính dẫn đúng luồng thật: /login (đăng nhập ở đó, không tự dựng)
+    const cta = findButton(el, "Tiếp tục để đăng nhập");
+    assert.ok(cta, "CTA đăng nhập phải tồn tại");
+    cta.click();
+    assert.ok(navigateCalls.includes("/login"), "CTA phải dẫn sang /login");
     const helpLink = Array.from(el.querySelectorAll("a")).find((a) => a.getAttribute("href") === "#/help");
     assert.ok(helpLink, "liên kết #/help phải tồn tại");
     assert.ok(textOf(helpLink).includes("Tìm trợ giúp"));
@@ -195,7 +202,7 @@ describe("Render không throw + copy bắt buộc", () => {
     const { ctx, navigateCalls } = makeCtx({});
     const { host, el } = mount(pages.howToUse, ctx);
     const text = textOf(el);
-    for (const step of ["Đăng nhập bằng Zalo", "mã mời", "thẻ cảm xúc và hộp thư", "Đồng hành 4 tuần tự nguyện"]) {
+    for (const step of ["Đăng nhập bằng mã tài khoản", "mã mời", "thẻ cảm xúc và hộp thư", "Đồng hành 4 tuần tự nguyện"]) {
       assert.ok(text.includes(step), `thiếu bước/copy: ${step}`);
     }
     assert.ok(text.includes("Cả hai bên đều phải đồng ý thì kết nối mới được tạo"));
@@ -244,45 +251,64 @@ describe("Render không throw + copy bắt buộc", () => {
     unmount(mounted2.host);
   });
 
-  it("Home student (demo): greeting fixture + DemoBanner + badge 'Dữ liệu minh họa'", async () => {
+  it("Home student (demo): greeting fixture + DemoBanner + dữ liệu thật qua mock (w08)", async () => {
+    // PIN UPDATE (task 3-b2, M3): home w08 nối API thật qua adapter. Mock
+    // programMy() rỗng → thẻ chương trình trung thực "Chưa tham gia";
+    // tile thẻ cảm xúc bật thật (F03) → #/cards; tín hiệu → trang #/signal.
+    // Quy tắc không-tự-gửi không đổi (xem qa-no-auto-send).
     const { ctx } = makeCtx({ demo: true, role: "student" });
     const { host, el } = mount(pages.home, ctx);
-    await wait(900);
+    await wait(1000);
     const text = textOf(el);
-    assert.ok(text.includes("Xin chào, Học sinh Bảo Nam (minh họa)!"), `greeting fixture: ${text}`);
+    // Greeting Stitch dùng displayName fixture thật, không hardcode tên mẫu.
+    assert.ok(text.includes("Chào Học sinh Bảo Nam (minh họa), hôm nay bạn cảm thấy thế nào?"), `greeting fixture: ${text}`);
     assert.ok(text.includes("Dữ liệu minh họa"));
     assert.ok(text.includes("Đang đồng hành với: Người đồng hành (minh họa)"));
-    assert.ok(text.includes("Thẻ cảm xúc"));
-    assert.ok(findButton(el, "Sắp có"), "nút Sắp có (disabled) phải tồn tại");
-    assert.ok(text.includes("Tiếng lòng chưa nói — Tuần 1"));
-    assert.ok(text.includes("Hộp thư"));
-    assert.ok(findButton(el, "Con cần được lắng nghe"));
+    assert.ok(text.includes("Cảm xúc lúc này"), "mood card Stitch phải có");
+    assert.ok(el.querySelector("a[href='#/cards']"), "tile thẻ cảm xúc phải dẫn #/cards");
+    assert.ok(text.includes("Thư viện thẻ cảm xúc"), "tile thẻ cảm xúc phải có");
+    assert.ok(text.includes("Con cần được lắng nghe"), "tile tín hiệu phải có");
+    assert.ok(text.includes("Chưa tham gia chương trình 4 tuần"), "chương trình trung thực khi chưa ghi danh");
+    assert.ok(text.includes("Hộp thư trao đổi gần đây"), "mailbox preview phải có");
+    assert.ok(text.includes("Mới"), "thư chưa đọc phải có chip Mới");
     unmount(host);
   });
 
-  it("Home caregiver (demo): 'Tín hiệu cần được lắng nghe' rỗng + 'Bài học ngắn 60 giây' Sắp có", async () => {
+  it("Home caregiver (demo): tự chăm sóc + thẻ lời nhắn + bài học trung thực (w09)", async () => {
+    // PIN UPDATE (task 3-b2, M3): caregiver home w09 — thẻ lời nhắn mới nhất
+    // qua listMessages + getMessage (mock), callout an toàn bắt buộc; bài
+    // học 60 giây đọc catalog F09 thật (mock rỗng → nói rỗng, không bịa).
     const { ctx } = makeCtx({ demo: true, role: "caregiver" });
     const { host, el } = mount(pages.home, ctx);
-    await wait(900);
+    await wait(1000);
     const text = textOf(el);
-    assert.ok(text.includes("Xin chào, Phụ huynh Minh Tâm (minh họa)!"));
-    assert.ok(text.includes("Tín hiệu cần được lắng nghe"));
-    assert.ok(text.includes("Chưa có tín hiệu mới."));
-    assert.ok(text.includes("Bài học ngắn 60 giây"));
-    assert.ok(text.includes("Hộp thư"));
+    assert.ok(text.includes("Chào Phụ huynh Minh Tâm (minh họa),"));
+    assert.ok(text.includes("Tự chăm sóc bản thân"), "mood card người chăm sóc phải có");
+    assert.ok(text.includes("Lời nhắn gửi đến anh/chị"), "thẻ lời nhắn phải có");
+    assert.ok(text.includes("Đây là nội dung con chủ động gửi cho anh/chị"), "callout an toàn bắt buộc");
+    assert.ok(text.includes("Bài học 60 giây"));
+    assert.ok(text.includes("Chưa có bài học ngắn nào được phát hành"), "không bịa bài học khi catalog rỗng");
+    assert.ok(text.includes("Mở hộp thư"), "nút mở hộp thư phải có");
+    assert.ok(text.includes("Tôn trọng không gian riêng của con"), "thẻ cam kết phải có");
     unmount(host);
   });
 
-  it("Home student (demo): nút 'Con cần được lắng nghe' chỉ mở Sheet thông báo, không gửi", async () => {
+  it("Home student (demo): CTA 'Con cần được lắng nghe' chỉ điều hướng #/signal, không gửi", async () => {
+    // PIN UPDATE (task 3-b2, M3): tín hiệu đã có trang riêng #/signal với
+    // preview máy chủ + xác nhận cuối; home chỉ dẫn đường — không mở sheet
+    // và không gửi gì từ home (bất biến không-tự-gửi giữ nguyên).
     const { ctx } = makeCtx({ demo: true, role: "student" });
     const { host, el } = mount(pages.home, ctx);
-    await wait(900);
-    const signalBtn = findButton(el, "Con cần được lắng nghe");
-    signalBtn.click();
-    const sheet = el.querySelector(".fb-sheet");
-    assert.ok(sheet, "phải mở sheet");
-    assert.ok(textOf(sheet).includes("Tính năng gửi tín hiệu sẽ sớm có ở bản đầy đủ."));
-    assert.ok(!textOf(sheet).includes("đã gửi"), "không được báo đã gửi");
+    await wait(1000);
+    const signalLink = el.querySelector("a[href='#/signal']");
+    assert.ok(signalLink, "phải có lối sang #/signal");
+    assert.ok(textOf(signalLink).includes("Con cần được lắng nghe"));
+    signalLink.click();
+    assert.ok(!el.querySelector(".fb-sheet"), "home không được mở sheet gửi tín hiệu");
+    assert.doesNotMatch(textOf(el), /đã gửi/i, "không được báo đã gửi");
+    const activeSendButtons = Array.from(el.querySelectorAll("button"))
+      .filter((btn) => !btn.disabled && textOf(btn).includes("Gửi"));
+    assert.equal(activeSendButtons.length, 0, "không được có nút Gửi đang bật trên home");
     unmount(host);
   });
 
@@ -332,11 +358,11 @@ describe("Render không throw + copy bắt buộc", () => {
     const { host, el } = mount(pages.home, ctx);
     await wait(80);
     const text = textOf(el);
-    assert.ok(text.includes("Đang đồng hành"), `nhưng thấy: ${text}`);
+    assert.ok(text.includes("kết nối đang hoạt động"), `nhưng thấy: ${text}`);
     assert.ok(text.includes("Người đồng hành chính"));
     assert.ok(!text.includes("uuid-nguoi-kia"), "không được hiện UUID của người kia");
     assert.ok(text.includes("Quản lý kết nối"));
-    assert.ok(text.includes("Thẻ cảm xúc"), "home student vẫn giữ các card nền tảng");
+    assert.ok(text.includes("Thư viện thẻ cảm xúc"), "home student giữ các lối tắt mở lời (w08)");
     clearSession();
     unmount(host);
   });
@@ -376,25 +402,66 @@ describe("Render không throw + copy bắt buộc", () => {
     unmount(host);
   });
 
-  it("Hub Đồng hành: tuần 1 xem trước được, tuần 2–4 'Sắp có', ghi chú tự nguyện", () => {
+  it("Hub Đồng hành (F02 thật): không còn WEEKS hardcode/'Sắp có'; catalog fixture rỗng → empty state trung thực", async () => {
+    // PIN UPDATE (F02 task 2026-10-16): trang /companion đọc programMy/
+    // programCatalog qua adapter. Mock fixture trả catalog rỗng → trang phải
+    // nói trung thực "chưa có chương trình nào được phát hành" và TUYỆT ĐỐI
+    // không quay lại copy hardcode "Sắp có" theo tiến độ người dùng.
+    setSession({ token: "t-pages", userId: "u-pages", expiresAt: Date.now() + 3600_000 });
     const { ctx } = makeCtx({ demo: false, role: "student" });
     const { host, el } = mount(pages.companion, ctx);
+    await wait(400); // mock fixtures chờ ~100ms mỗi call
     const text = textOf(el);
-    assert.ok(text.includes("Lộ trình tự nguyện, bạn có thể bỏ qua hoặc quay lại bất cứ lúc nào."));
-    assert.ok(findButton(el, "Xem trước chủ đề"), "tuần 1 phải có nút xem trước");
-    const comingSoonCount = (text.match(/Sắp có/g) || []).length;
-    assert.ok(comingSoonCount >= 3, `tuần 2–4 phải badge Sắp có (thấy ${comingSoonCount})`);
+    assert.ok(text.includes("Chưa có chương trình nào được phát hành"),
+      `thấy: ${text.slice(0, 220)}`);
+    assert.ok(!text.includes("Sắp có"),
+      "cấm hồi quy 'Sắp có' hardcode theo tiến độ");
+    assert.ok(!text.includes("Xem trước chủ đề"),
+      "cấm hồi quy sheet xem trước tĩnh");
+    assert.ok(text.includes("sổ giấy"), "ghi chú sổ giấy không ép app");
     unmount(host);
+    clearSession();
   });
 
-  it("Hub Hộp thư: EmptyState + nút kiểm tra kết nối", () => {
+  it("Hub Hộp thư (w14, PIN UPDATE task 3-b4): danh sách dữ liệu thật từ F05", async () => {
+    // PIN UPDATE (task 3-b4, M5a): mailbox w14 nối listMessages/listConnections
+    // thật qua adapter (mock trả 1 thư minh họa received-unread) → trang hiện
+    // danh sách + chip "Mới", không còn EmptyState tĩnh. Copy trống cũ được
+    // GIỮ NGUYÊN ở trạng thái rỗng thật — pin riêng ở test dưới với adapter
+    // trả rỗng. Trang giờ là chrome "app" + requiresAuth → test đặt phiên.
+    setSession({ token: "t-pages", userId: "u-pages", expiresAt: Date.now() + 3600_000 });
     const { ctx } = makeCtx({ demo: false, role: "student" });
     const { host, el } = mount(pages.mailbox, ctx);
+    await wait(400); // mock listMessages chờ ~150ms
+    const text = textOf(el);
+    assert.ok(text.includes("Hộp thư trao đổi thấu cảm"), `thấy: ${text.slice(0, 200)}`);
+    assert.ok(text.includes("Không áp lực trả lời ngay"));
+    assert.ok(text.includes("Lời nhắn từ người đồng hành (minh họa)"), "tiêu đề thật từ máy chủ");
+    assert.ok(text.includes("Mới"), "thư received-unread phải có chip Mới");
+    assert.ok(el.querySelector("a[data-message-id]"), "hàng phải là liên kết sang chi tiết");
+    unmount(host);
+    clearSession();
+  });
+
+  it("Hub Hộp thư rỗng (PIN UPDATE task 3-b4): giữ pin copy cũ + kiểm tra kết nối", async () => {
+    // PIN UPDATE (task 3-b4, M5a): trạng thái rỗng THẬT (máy chủ trả rỗng)
+    // giữ nguyên copy pin cũ của hub — "Chưa có tin nhắn nào" + mô tả + nút
+    // "Kiểm tra kết nối máy chủ".
+    setSession({ token: "t-pages", userId: "u-pages", expiresAt: Date.now() + 3600_000 });
+    const emptyAdapter = {
+      mode: "zalo",
+      listMessages: async () => ({ results: [], nextCursor: null }),
+      listConnections: async () => ({ results: [], nextCursor: null }),
+    };
+    const { ctx } = makeCtx({ demo: false, role: "student", adapter: emptyAdapter });
+    const { host, el } = mount(pages.mailbox, ctx);
+    await wait(50);
     const text = textOf(el);
     assert.ok(text.includes("Chưa có tin nhắn nào"));
     assert.ok(text.includes("Khi hai bên đã kết nối, lời nhắn và phản hồi nhanh sẽ xuất hiện ở đây."));
     assert.ok(findButton(el, "Kiểm tra kết nối máy chủ"));
     unmount(host);
+    clearSession();
   });
 
   it("Hub Nhật ký: chưa mở + nhấn mạnh chia sẻ từng trang do người dùng chọn", () => {
@@ -406,12 +473,22 @@ describe("Render không throw + copy bắt buộc", () => {
     unmount(host);
   });
 
-  it("Hub Cá nhân: đổi vai trò + mục Sắp có có lý do + phiên bản US-003", () => {
+  it("Hub Cá nhân: đổi vai trò + dẫn tới Cài đặt/Riêng tư thật + phiên bản US-003", () => {
     const { ctx, navigateCalls } = makeCtx({ demo: false, role: "caregiver" });
     const { host, el } = mount(pages.profile, ctx);
     const text = textOf(el);
     assert.ok(text.includes("Người chăm sóc"));
-    assert.ok(text.includes("Quản lý chia sẻ & đồng ý — Sắp có"));
+    // M5b (main): Riêng tư & đồng ý đã là trang thật → hàng "Sắp có" bị thay
+    // bằng dẫn đường thật tới #/settings và #/privacy (không còn disabled mù).
+    // F15 (union): nút phải khả dụng và click phải điều hướng tới /privacy.
+    assert.ok(text.includes("Riêng tư & đồng ý"));
+    assert.ok(!text.includes("Sắp có"));
+    const privacyBtn = findButton(el, "Riêng tư & đồng ý");
+    assert.ok(privacyBtn, "phải có nút dẫn tới trang quyền riêng tư");
+    assert.ok(!privacyBtn.disabled, "nút phải khả dụng (route đã nối)");
+    privacyBtn.click();
+    assert.ok(navigateCalls.includes("/privacy"),
+      "nhấn nút phải điều hướng tới /privacy");
     assert.ok(text.includes("Phiên bản xem trước US-003"));
 
     const switchBtn = findButton(el, "Đổi vai trò xem trước");
@@ -420,6 +497,8 @@ describe("Render không throw + copy bắt buộc", () => {
     return wait(20).then(() => {
       assert.equal(getState().role, null);
       assert.ok(navigateCalls.includes("/role-select"));
+      const settingsBtn = findButton(el, "Mở Cài đặt (đổi mật khẩu / mã đăng nhập / tên hiển thị)");
+      assert.ok(settingsBtn, "phải có nút dẫn tới Cài đặt");
       unmount(host);
     });
   });

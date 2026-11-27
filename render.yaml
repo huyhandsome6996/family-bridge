@@ -22,7 +22,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    autoDeployTrigger: 'off'
+    autoDeployTrigger: commit
     healthCheckPath: /api/v1/health/
     envVars:
       - key: DJANGO_ENV
@@ -71,3 +71,77 @@ services:
       # To narrow the feature set for ops/rollback, set FB_FEATURES manually in the
       # Render Dashboard Environment tab using explicit labels separated by commas:
       #   e.g. f01_identity,f02_program,f15_privacy,admin_core
+
+  # ---------------------------------------------------------------------------
+  # Web (W1-c — web-miniapp-separation, ADR-4): static service cho frontend web
+  # ĐỘC LẬP. Supersede (2026-10-16) ADR cũ "single codebase zalo-mini-app".
+  #
+  # ADR summary:
+  # - HAI FRONTEND ĐỘC LẬP: web/ (app web riêng — entry index.html, hash router
+  #   riêng, Vite build ra web/dist) và zalo-mini-app/ (Mini App Zalo giữ nguyên
+  #   entry, app-config.json, dynamic chunks — deploy Zalo không đổi).
+  # - Code dùng chung nằm ở packages/family_bridge_shared (headless ESM thuần:
+  #   không DOM, không zmp-sdk, không storage), import trực tiếp bằng relative
+  #   path — không workspaces, không build riêng. Biên giới import được kiểm
+  #   chứng TRANSITIVE bởi scripts/check_import_boundaries.mjs (job `web` trong
+  #   .github/workflows/tests.yml): web không import zalo-mini-app/**, mini
+  #   không import web/**, shared không chạm DOM/SDK/storage.
+  # - Hash router (#/route) → KHÔNG cần SPA fallback/rewrite rule; deep link
+  #   luôn trả index.html rồi router điều hướng client-side.
+  # - runtime: static (KHÔNG docker) — không server process, free plan OK.
+  #   Token/session IN MEMORY (SEC-10) — không persist gì phía web origin.
+  # - KHÔNG Tailwind CDN (và không asset CDN nào khác): bundle local toàn bộ —
+  #   enforced bởi tests/qa-web-invariants.test.mjs.
+  # - ROLLBACK: revert render.yaml về publish zalo-mini-app/www (buildCommand
+  #   `cd zalo-mini-app && npm ci && npm run build`) — mini app vẫn build song
+  #   song nên rollback khả thi ngay; không drop DB, không đụng data.
+  #
+  # Owner checklist (web-miniapp-separation):
+  # 1. Apply service này trong Render Dashboard (Blueprint "Apply").
+  # 2. Set VITE_API_BASE_URL=https://family-bridge-backend.onrender.com
+  #    (sync:false — không commit; được bake vào JS bundle lúc build).
+  # 3. Backend env CORS_ALLOWED_ORIGINS += origin web mới
+  #    (https://...onrender.com), comma-separated, KHÔNG wildcard.
+  # 4. Manual deploy lần đầu sau khi web/ đã có package-lock.json (lần đầu tiên
+  #    build từ web/dist); các deploy sau giữ autoDeployTrigger hiện tại.
+  # 5. Verify: mở site, đăng nhập bằng class code, kiểm tra /api/v1/health/.
+  #
+  # NOTE: buildCommand deliberately EXCLUDES `npm test` — tests chạy trong CI
+  # (job `web` của .github/workflows/tests.yml + boundary check) và không gate
+  # deploy tĩnh hai lần. env vars chỉ tác động BUILD (VITE_* là compile-time);
+  # runtime không cần server env.
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: family-bridge-web
+    runtime: static
+    branch: main
+    buildCommand: cd web && npm ci && npm run build
+    staticPublishPath: web/dist
+    autoDeployTrigger: commit
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      # Baked into the frontend bundle at build time (Vite). Owner sets the real
+      # value in the Render Dashboard (sync: false) — must be the backend origin
+      # with HTTPS, no trailing slash.
+      - key: VITE_API_BASE_URL
+        sync: false
+      # Optional build label shown on the login screen during test rounds.
+      - key: VITE_TEST_LABEL
+        sync: false
+    headers:
+      # Assets revalidate (no-cache) sau mỗi lần deploy — an toàn cho cả hashed
+      # lẫn stable filename: bản release mới không bao giờ trộn JS/CSS cũ với
+      # chunk mới.
+      - path: /assets/*
+        name: Cache-Control
+        value: no-cache
+      # index.html là bootstrap hash-router — luôn revalidate.
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      # Baseline hardening cho mọi response.
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff

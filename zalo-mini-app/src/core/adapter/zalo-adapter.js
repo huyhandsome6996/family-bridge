@@ -1,11 +1,17 @@
-// Zalo adapter — chế độ production. Nối backend thật theo
-// docs/features/f01/api.md (F01: đăng nhập Zalo + kết nối hai phía).
-//
-// Quy tắc giữ nguyên từ nền tảng US-003:
+// Zalo adapter — chế độ production. GLUE MỎNG của mini app (ADR-2, task 18-a):
+// phần endpoint thuần HTTP đã di chuyển vào
+// packages/family_bridge_shared/src/adapter/http-endpoints.js (NGUỒN DUY NHẤT,
+// dùng chung với web) — file này CHỈ giữ phần dính SDK/môi trường Zalo:
+//   - factory createZaloAdapter({ baseUrl, getSdkAccessToken }),
+//   - dynamic import zmp-sdk (ĐÚNG 1 chỗ duy nhất trong app),
+//   - assertZaloHost/isZaloHost, loginWithZaloToken, trySilentLogin, logout,
+//   - requireBaseUrl / staleSessionError / authed (cô lập theo thế hệ phiên),
+//   - TIMEOUT_MS = 15000 (SC18 pin — KHÔNG đổi) + COLD_START_TIMEOUT_MS = 60000.
+// Hợp đồng nền tảng giữ nguyên từ US-003:
 // - SDK zmp chỉ được gọi trong môi trường Zalo thật (assertZaloHost) và chỉ
 //   thông qua file adapter này — KHÔNG import zmp-sdk trong components/pages.
 // - KHÔNG fallback tự động sang mock; lỗi ném ra để UI hiển thị thật.
-// - Token phiên nằm trong memory (core/session.js), không vào storage/URL.
+// - Token phiên nằm trong memory (shared session), không vào storage/URL.
 //
 // Lưu ý SDK (zmp-sdk 2.53.0, checked 2026-10-13):
 // - getAccessToken() -> Promise<string>; từ SDK 2.35.0 lấy ID không cần xác
@@ -13,14 +19,18 @@
 // - F01 chỉ cần ID tối thiểu: không getUserInfo (mock cứng trên localhost),
 //   không getPhoneNumber, không followOA.
 
-import { ApiError, createApiClient } from "../api/client.mjs";
-import { isZaloHost } from "../config.js";
+import { ApiError, createApiClient } from "../../../../packages/family_bridge_shared/src/api/client.mjs";
+import { createHttpEndpoints } from "../../../../packages/family_bridge_shared/src/adapter/http-endpoints.js";
 import {
   clearSession, clearSessionIfUnchanged, getSession, getSessionGeneration,
   getToken, hasLiveSession, setSession,
-} from "../session.js";
+} from "../../../../packages/family_bridge_shared/src/session.js";
+import { isZaloHost } from "../config.js";
 
 const TIMEOUT_MS = 15000;
+// Cold-start Render free tier: các call mở app đầu tiên (login, capabilities,
+// health/ready, consents, profile, proposals, help directory) dùng 60s.
+const COLD_START_TIMEOUT_MS = 60000;
 
 /** Đường SDK mặc định: zmp-sdk chỉ được import động trong môi trường Zalo. */
 async function defaultGetSdkAccessToken() {
@@ -88,38 +98,16 @@ export function createZaloAdapter({ baseUrl, getSdkAccessToken = defaultGetSdkAc
   return {
     mode: "zalo",
 
-    async getBackendHealth() {
-      requireBaseUrl();
-      const data = await request("/api/v1/health/");
-      return data && data.status === "ok" ? "ok" : "unknown";
-    },
-
-    async getBackendReady() {
-      requireBaseUrl();
-      try {
-        const data = await request("/api/v1/ready/");
-        return data && data.status === "ok" ? "ok" : "unknown";
-      } catch (error) {
-        // 503 {"status":"unavailable"} là trạng thái HỢP LỆ của ready,
-        // không phải lỗi mạng — trả về trạng thái để UI hiển thị đúng.
-        if (error instanceof ApiError && error.status === 503) return "unavailable";
-        throw error;
-      }
-    },
-
-    /**
-     * BOUNDARY cũ giữ lại cho trang home nền tảng: trạng thái kết nối của
-     * bản foundation là dữ liệu fixture (demo). Bản production dùng
-     * listConnections() bên dưới.
-     */
-    async getConnectionStatus() {
-      throw new ApiError("Tính năng kết nối chưa được triển khai ở bản nền tảng.", 501, "http");
-    },
-
-    /** BOUNDARY: không dùng getUserInfo — SDK localhost trả mock cứng. */
-    async getProfile() {
-      throw new ApiError("Định danh người dùng chưa được triển khai ở bản nền tảng.", 501, "http");
-    },
+    // Endpoint thuần HTTP từ shared (67 method: health/ready, 501 boundaries,
+    // F01/F06, class-session, proposals, F05/F03/F10/F04, help, privacy,
+    // mood/program/activities). Thân method giữ nguyên — xem http-endpoints.js.
+    ...createHttpEndpoints({
+      request,
+      authed,
+      requireBaseUrl,
+      staleSessionError,
+      coldStartTimeoutMs: COLD_START_TIMEOUT_MS,
+    }),
 
     /** Helper: chỉ cho phép gọi SDK trong Zalo thật. */
     assertZaloHost() {
@@ -189,6 +177,7 @@ export function createZaloAdapter({ baseUrl, getSdkAccessToken = defaultGetSdkAc
         displayName: data.user && data.user.display_name,
         expiresAt: data.expires_at,
         consentsRequired: data.consents_required,
+        loginMethod: "zalo",
       });
       return {
         userId: getSession().userId,
@@ -230,158 +219,6 @@ export function createZaloAdapter({ baseUrl, getSdkAccessToken = defaultGetSdkAc
         return true;
       }
       return false;
-    },
-
-    // --------------------- F01: danh tính tự khai báo ------------------------
-
-    /** GET /api/v1/auth/me — tên tự khai báo của chính mình (không phải
-     * danh tính Zalo xác minh; UI phải gắn nhãn rõ). */
-    async getMyProfile() {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/auth/me"));
-      return data || null;
-    },
-
-    /** PUT /api/v1/auth/me — đặt/cập nhật tên tự khai báo. */
-    async updateMyProfile({ displayName }) {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/auth/me", {
-        method: "PUT",
-        body: { display_name: displayName },
-      }));
-      return data;
-    },
-
-    // ------------------------- F01: đồng ý ----------------------------------
-
-    async listConsents() {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/consents"));
-      return data && Array.isArray(data.consents) ? data.consents : [];
-    },
-
-    async recordConsent({ purpose, policyVersion, decision }) {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/consents", {
-        method: "POST",
-        body: {
-          purpose,
-          policy_version: policyVersion,
-          decision,
-        },
-      }));
-      return data;
-    },
-
-    // ------------------------- F01: lời mời ---------------------------------
-
-    async createInvite({ relationshipKind = "primary" } = {}) {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/connections/invites", {
-        method: "POST",
-        body: { relationship_kind: relationshipKind },
-      }));
-      return data; // { invite_id, code (hiện MỘT lần), expires_at, status }
-    },
-
-    async listInvites({ cursor = null, limit } = {}) {
-      requireBaseUrl();
-      // A09: bounded keyset page — trả { results, nextCursor } để UI có nút
-      // “Xem thêm” thay vì âm thầm cắt dòng 21+.
-      const params = new URLSearchParams();
-      if (cursor) params.set("cursor", cursor);
-      if (limit) params.set("limit", String(limit));
-      const qs = params.toString();
-      const data = await authed(() =>
-        request(`/api/v1/connections/invites${qs ? `?${qs}` : ""}`));
-      return {
-        results: data && Array.isArray(data.results) ? data.results : [],
-        nextCursor: (data && data.next_cursor) || null,
-      };
-    },
-
-    /**
-     * Kiểm tra mã TRƯỚC khi chấp nhận (read-only): ai tạo mã, quan hệ đề
-     * nghị. Trả về { invite_id, relationship_kind, status, expires_at,
-     * counterpart: { display_name, identity_basis } } — counterpart là TÊN
-     * TỰ KHAI BÁO, không phải danh tính Zalo xác minh.
-     */
-    async previewInvite(code) {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/connections/invites/preview", {
-        method: "POST",
-        body: { code },
-      }));
-      return data;
-    },
-
-    async claimInvite(code) {
-      requireBaseUrl();
-      const data = await authed(() => request("/api/v1/connections/invites/claim", {
-        method: "POST",
-        body: { code },
-      }));
-      return data; // display_for
-    },
-
-    async confirmInvite(inviteId, { expectedRevision = null } = {}) {
-      requireBaseUrl();
-      const body = expectedRevision === null || expectedRevision === undefined
-        ? {}
-        : { expected_revision: expectedRevision };
-      const data = await authed(() =>
-        request(`/api/v1/connections/invites/${encodeURIComponent(inviteId)}/confirm`, {
-          method: "POST",
-          body,
-        }));
-      return data; // { invite, connection }
-    },
-
-    async declineInvite(inviteId) {
-      requireBaseUrl();
-      const data = await authed(() =>
-        request(`/api/v1/connections/invites/${encodeURIComponent(inviteId)}/decline`, {
-          method: "POST",
-          body: {},
-        }));
-      return data;
-    },
-
-    async cancelInvite(inviteId) {
-      requireBaseUrl();
-      const data = await authed(() =>
-        request(`/api/v1/connections/invites/${encodeURIComponent(inviteId)}/cancel`, {
-          method: "POST",
-          body: {},
-        }));
-      return data;
-    },
-
-    // ------------------------- F01: kết nối ---------------------------------
-
-    async listConnections({ cursor = null, limit } = {}) {
-      requireBaseUrl();
-      // A09: bounded keyset page — như listInvites.
-      const params = new URLSearchParams();
-      if (cursor) params.set("cursor", cursor);
-      if (limit) params.set("limit", String(limit));
-      const qs = params.toString();
-      const data = await authed(() =>
-        request(`/api/v1/connections${qs ? `?${qs}` : ""}`));
-      return {
-        results: data && Array.isArray(data.results) ? data.results : [],
-        nextCursor: (data && data.next_cursor) || null,
-      };
-    },
-
-    async revokeConnection(connectionId) {
-      requireBaseUrl();
-      const data = await authed(() =>
-        request(`/api/v1/connections/${encodeURIComponent(connectionId)}/revoke`, {
-          method: "POST",
-          body: {},
-        }));
-      return data; // { connection_id, status, revoked_at, generation, note }
     },
   };
 }

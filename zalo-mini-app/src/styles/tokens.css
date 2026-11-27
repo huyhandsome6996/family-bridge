@@ -1,21 +1,56 @@
 /* ============================================================
-   tokens.css — Family Bridge design tokens (US-003)
-   Quy tắc CONTRACTS.md mục 4: các token bắt buộc GIỮ NGUYÊN giá trị,
-   không đổi tên, không đổi màu. Chỉ bổ sung token phái sinh.
+   tokens.css — Family Bridge design tokens (US-003 + Stitch handoff M01–M24)
+   Nguồn chuẩn: docs/design/zalo-miniapp-stitch-20261021/DESIGN.md §2 (bảng
+   palette đã chốt trước Stitch, ưu tiên hơn YAML/HTML của export).
+   Quy tắc CONTRACTS.md mục 4: giữ nguyên TÊN token, chỉ cập nhật GIÁ TRỊ.
+   Logo giữ màu gốc riêng trong asset ảnh (logo.js) — không đổi hue.
+
+   Cặp màu chữ đã đo (WCAG 2.1, relative luminance sRGB):
+   - #713D32 trên #FFF4E8        = 8.01:1  (DESIGN.md §2 — chữ chính)
+   - #FFF4E8 trên #A84733        = 5.36:1  (DESIGN.md §2 — nút chính)
+   - #475569 trên #FFFFFF        = 7.46:1  (chữ phụ trên paper)
+   - #64748B trên #FFFFFF        = 4.75:1  (micro-copy — deviation đã ghi)
+   - #6B392E trên #E4AB56        = 4.56:1  (chữ trên nút amber — deviation)
+   - #FFFFFF trên #C65B43 (brand, icon/chữ lớn ≥24px bold) = 3.62:1 AA-large
    ============================================================ */
 
 :root {
-  /* --- Màu thương hiệu (bắt buộc theo contract) --- */
-  --fb-primary: #C65B43;
-  --fb-accent: #E4AB56;
-  --fb-bg: #FFF4E8;
-  --fb-text: #713D32;
-  --fb-text-secondary: #475569;
-  --fb-surface: #FFFFFF;
-  --fb-cta: #A84733;
-  --fb-on-cta: #FFF4E8;
+  /* --- Màu thương hiệu / vai trò màu (tên giữ nguyên theo contract) --- */
+  --fb-primary: #A84733;          /* Accessible Action — nút chính/focus */
+  --fb-brand: #C65B43;            /* Terracotta Brand — nhận diện, icon */
+  --fb-accent: #E4AB56;           /* Warm Gold — điểm nhỏ nhấn nhận diện */
+  --fb-bg: #FFF4E8;               /* Warm Canvas — nền sáng ấm, dùng tiết chế */
+  --fb-text: #713D32;             /* Cocoa Text — chữ chính trên nền sáng */
+  --fb-text-secondary: #475569;   /* Slate Secondary — mô tả phụ */
+  --fb-surface: #FFFFFF;          /* Paper Surface — vùng đọc/viết/sheet */
+  --fb-cta: #A84733;              /* CTA chính = Accessible Action */
+  --fb-on-cta: #FFF4E8;           /* chữ trên CTA theo DESIGN.md §2 (5.36:1) */
 
-  /* --- Trạng thái (bắt buộc theo contract) --- */
+  /* --- Bậc bề mặt (tint ấm dẫn từ Warm Canvas, trung tính hơn cũ) --- */
+  --fb-surface-low: #FFF8F0;      /* bề mặt nhấp nhô nhẹ trên canvas */
+  --fb-surface-container: #FDEFE0;/* nền nhóm/hover card */
+  --fb-surface-high: #F8E4CF;     /* nền nổi mạnh hơn (chip active) */
+  --fb-surface-highest: #F1D6BC;  /* nền nổi đậm nhất (pressed) */
+  --fb-primary-container: #C65B43;/* container thương hiệu = Terracotta */
+  --fb-on-primary-container: #FFF4E8;
+  --fb-primary-fixed: #F6D9C8;    /* tint terracotta nhạt (nền role card) */
+  --fb-primary-fixed-dim: #E7B49E;
+  --fb-secondary-fixed: #F1D6BC;
+  --fb-on-secondary-fixed: #4A2013;
+  --fb-on-secondary-fixed-variant: #8C3A21;
+  --fb-tertiary-fixed: #FBE9C9;   /* card gold nhạt (tín hiệu, amber) */
+  --fb-on-tertiary-fixed: #3F2A00;
+  --fb-tertiary-fixed-dim: #EFCB80;
+  --fb-on-tertiary-fixed-variant: #6E500D;
+  --fb-tertiary: #7A5A0F;
+  --fb-inverse-surface: #4A2418;  /* overlay tối trên ảnh/hero */
+  --fb-inverse-on-surface: #FFF4E8;
+  --fb-outline: #94A3B8;          /* viền trang trí (không phải chữ) */
+  --fb-outline-text: #64748B;     /* chữ micro-copy — đạt 4.75:1 */
+  --fb-outline-variant: #CBD5E1;
+  --fb-on-amber: #6B392E;         /* chữ trên nút amber — đạt 4.56:1 */
+
+  /* --- Trạng thái (bắt buộc theo contract, khớp DESIGN.md §2) --- */
   --fb-success: #166534;
   --fb-success-bg: #F0FDF4;
   --fb-warning: #92400E;
@@ -25,35 +60,54 @@
   --fb-info: #1E40AF;
   --fb-info-bg: #EFF6FF;
 
-  /* --- Viền + focus (bắt buộc theo contract) --- */
-  --fb-border: #64748B;
+  /* --- Viền + focus (Control Border #64748B theo DESIGN.md §2) --- */
+  --fb-border: #64748B;           /* ranh giới control, focus rõ ràng */
   --fb-focus: #A84733;
 
-  /* --- Bo góc (bắt buộc theo contract) --- */
+  /* --- Bo góc (bắt buộc theo contract; xl = thẻ Stitch 12px) --- */
   --fb-radius-control: 8px;
   --fb-radius-group: 12px;
+  --fb-radius-sheet: 16px;        /* bo góc trên sheet theo DESIGN.md §4 */
 
   /* --- Spacing thang 4/8/12/16/24/32 --- */
   --fb-space-1: 4px;
   --fb-space-2: 8px;
   --fb-space-3: 12px;
   --fb-space-4: 16px;
+  --fb-space-5: 20px;
   --fb-space-6: 24px;
   --fb-space-8: 32px;
 
-  /* --- Typography (body 16px, line-height 1.5–1.6; heading 20–24px) --- */
-  --fb-font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* --- Typography: Be Vietnam Pro bundle cục bộ (fonts.css) --- */
+  --fb-font-body: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --fb-font-size-body: 16px;
   --fb-line-height-body: 1.55;
   --fb-font-size-h1: 24px;
   --fb-font-size-h2: 20px;
 
-  /* --- Bố cục 1 cột, container 480px, touch target ≥44px --- */
-  --fb-container-max: 480px;
+  /* Thang chữ (DESIGN.md §3: body/input 16, tiêu đề 20–24, meta 12–14) */
+  --fb-fs-headline-lg: 24px;      /* headline-lg / màn chào */
+  --fb-lh-headline-lg: 32px;
+  --fb-fs-headline-md: 20px;      /* headline-md */
+  --fb-lh-headline-md: 28px;
+  --fb-fs-headline-sm: 18px;      /* headline-sm */
+  --fb-lh-headline-sm: 24px;
+  --fb-fs-body: 16px;             /* body-md / body-lg */
+  --fb-lh-body: 24px;
+  --fb-fs-body-sm: 14px;          /* body-sm */
+  --fb-lh-body-sm: 20px;
+  --fb-fs-label-lg: 14px;         /* label-lg (500) */
+  --fb-lh-label-lg: 20px;
+  --fb-fs-label-sm: 12px;         /* label-sm / label-md */
+  --fb-lh-label-sm: 16px;
+
+  /* --- Bố cục 1 cột 320–430px (chính 390×844), touch ≥44px/48px mục tiêu --- */
+  --fb-container-max: 430px;
   --fb-touch-target: 44px;
+  --fb-touch-target-lg: 48px;
   --fb-nav-height: 56px;
 
-  /* --- Motion: CHỈ transform/opacity, 100–200ms --- */
+  /* --- Motion: CHỈ transform/opacity, 100–200ms, tôn trọng reduced-motion --- */
   --fb-transition-quick: 120ms;
   --fb-transition-base: 160ms;
 
@@ -63,10 +117,18 @@
   --fb-z-sheet: 60;
   --fb-z-dialog: 70;
 
-  /* --- Phái sinh: hairline (cùng sắc --fb-border, nhẹ hơn cho viền card),
-         màu overlay, màu chữ trắng trên nền primary --- */
-  --fb-hairline: rgba(100, 116, 139, 0.35);
-  --fb-hairline-strong: rgba(100, 116, 139, 0.5);
-  --fb-overlay-bg: rgba(71, 28, 20, 0.5);
-  --fb-on-primary: #FFFFFF; /* trắng = tỷ lệ tương phản cao nhất đạt được trên #C65B43 */
+  /* --- Phái sinh: hairline slate, overlay cocoa, chữ trên nền primary --- */
+  --fb-hairline: rgba(100, 116, 139, 0.28);
+  --fb-hairline-strong: rgba(100, 116, 139, 0.45);
+  --fb-overlay-bg: rgba(74, 36, 24, 0.55);
+  --fb-on-primary: #FFF4E8;       /* #FFF4E8 trên #A84733 = 5.36:1 */
+
+  /* --- Bóng nhẹ (DESIGN.md §4: bóng nhẹ hoặc không bóng) --- */
+  --fb-shadow-sm: 0 1px 2px rgba(113, 61, 50, 0.05), 0 1px 3px rgba(113, 61, 50, 0.07);
+  --fb-shadow-header: 0 1px 8px rgba(113, 61, 50, 0.05);
+  --fb-shadow-nav: 0 -2px 12px rgba(113, 61, 50, 0.06);
+
+  /* --- CTA hover/pressed (đậm hơn #A84733, vẫn ≥5:1 với chữ #FFF4E8) --- */
+  --fb-cta-hover: #8C3A28;
+  --fb-cta-active: #7C3322;
 }

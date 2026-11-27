@@ -146,7 +146,7 @@ FEATURES: List[Dict[str, Any]] = [
         "docs": "docs/features/f11",
         "depends_on": ["F01"],
         "content_kinds": [],
-        "deletion_hook": "pending", "status": "planned",
+        "deletion_hook": "pending", "status": "implemented",
     },
     {
         "id": "F12", "title": "Lien he thay/co va lich hen",
@@ -195,6 +195,19 @@ FEATURES: List[Dict[str, Any]] = [
         "deletion_hook": "family_bridge_features.f15_privacy.services"
                         ".apply_user_deletion",
         "status": "planned",
+    },
+    {
+        "id": "F16", "title": "Dang nhap lop HS/PH va de xuat ket noi",
+        "branch": "main", "us_ids": [],
+        "backend": {"package": "family_bridge_features.f16_classroom",
+                    "app_label": "f16_classroom", "routes": ""},
+        "mobile": {"module": "packages/family_bridge_mobile/f16_classroom"},
+        "docs": "docs/features/f16",
+        "depends_on": ["F01", "F15"],
+        "content_kinds": [],
+        "deletion_hook": "family_bridge_features.f16_classroom.services"
+                         ".deletion.ClassroomAccountDeletionHook",
+        "status": "implemented",
     },
     {
         "id": "B16", "title": "Quan tri sau ho tro toan bo F01..F15",
