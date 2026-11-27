@@ -93,25 +93,37 @@ class ZaloPlatformVerifier:
         if not self.app_id or not self.app_secret:
             raise TemporarilyUnavailable({"reason": "provider_not_configured"})
         data = self._fetch_token_info(access_token)
-        error_code = data.get("error")
-        # Zalo uses numeric zero for success; tolerate string forms too.
-        # In particular, "-0" must not become a rejection just because it's a truthy string.
-        if error_code is not None and str(error_code).strip() not in {"", "0", "-0"}:
-            code = str(error_code)
-            if code == "-216":     # wrong app / token not issued to this app
-                raise InputInvalid({"reason": "wrong_app_id"})
-            # -100/-102/-212/-213: legacy invalid/expired family.
-            # 452: live-verified 2026-10-13 — invalid/revoked session key
-            # (returned for garbage tokens even with correct request shape).
-            if code in {"-100", "-102", "-212", "-213", "452"}:
-                raise NotAuthenticated({"reason": "token_invalid_or_expired"})
-            # Provider free text is untrusted and can echo a credential or
-            # personal data. Keep only a bounded numeric diagnostic code in
-            # the API envelope; clients must never receive the raw message.
-            details = {"reason": "provider_rejected"}
-            if re.fullmatch(r"-?[0-9]{1,8}", code):
-                details["provider_code"] = code
-            raise NotAuthenticated(details)
+        # A missing error field is a valid success response. If present,
+        # accept only canonical zero representations; malformed empty values
+        # must not be treated as success merely because they are falsey.
+        if "error" in data:
+            error_code = data["error"]
+            if isinstance(error_code, str) and not error_code.strip():
+                raise InputInvalid({"reason": "provider_response_malformed"})
+            success_zero = (
+                isinstance(error_code, int)
+                and not isinstance(error_code, bool)
+                and error_code == 0
+            ) or (
+                isinstance(error_code, str)
+                and error_code.strip() in {"0", "-0"}
+            )
+            if not success_zero:
+                code = str(error_code)
+                if code == "-216":     # wrong app / token not issued to this app
+                    raise InputInvalid({"reason": "wrong_app_id"})
+                # -100/-102/-212/-213: legacy invalid/expired family.
+                # 452: live-verified 2026-10-13 ? invalid/revoked session key
+                # (returned for garbage tokens even with correct request shape).
+                if code in {"-100", "-102", "-212", "-213", "452"}:
+                    raise NotAuthenticated({"reason": "token_invalid_or_expired"})
+                # Provider free text is untrusted and can echo a credential or
+                # personal data. Keep only a bounded numeric diagnostic code in
+                # the API envelope; clients must never receive the raw message.
+                details = {"reason": "provider_rejected"}
+                if re.fullmatch(r"-?[0-9]{1,8}", code):
+                    details["provider_code"] = code
+                raise NotAuthenticated(details)
         subject = data.get("id")
         # A03: validate the provider subject against the schema BEFORE using
         # it — provider_subject column is max_length=128, and bool is an int

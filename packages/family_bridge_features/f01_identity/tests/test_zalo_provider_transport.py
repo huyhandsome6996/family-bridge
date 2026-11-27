@@ -228,3 +228,30 @@ class ZaloProviderHardeningRegressionTests(TestCase):
         with self.assertRaises(TemporarilyUnavailable) as caught:
             verifier.verify(access_token="any-token")
         self.assertNotIn("SECRET_CANARY", repr(caught.exception.details))
+
+    def test_only_canonical_zero_error_values_are_success(self):
+        for error in (0, "0", " -0 "):
+            with self.subTest(error=error):
+                identity = self._verifier(json.dumps({"error": error, "id": "subject"}).encode()).verify(access_token="token")
+                self.assertEqual(identity.provider_subject, "subject")
+
+    def test_absent_error_field_is_success(self):
+        identity = self._verifier(b'{"id":"subject"}').verify(access_token="token")
+        self.assertEqual(identity.provider_subject, "subject")
+
+    def test_empty_error_field_is_malformed_not_success(self):
+        for error in ("", "   "):
+            with self.subTest(error=repr(error)):
+                verifier = self._verifier(json.dumps({"error": error, "id": "subject"}).encode())
+                with self.assertRaises(InputInvalid) as caught:
+                    verifier.verify(access_token="token")
+                self.assertEqual(caught.exception.details, {"reason": "provider_response_malformed"})
+
+    def test_noncanonical_zero_and_booleans_are_rejected(self):
+        from family_bridge_core.errors import NotAuthenticated
+        for error in ("+0", "00", True, False):
+            with self.subTest(error=error):
+                verifier = self._verifier(json.dumps({"error": error, "id": "subject"}).encode())
+                with self.assertRaises(NotAuthenticated) as caught:
+                    verifier.verify(access_token="token")
+                self.assertEqual(caught.exception.details.get("reason"), "provider_rejected")

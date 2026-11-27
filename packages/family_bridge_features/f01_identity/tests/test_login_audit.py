@@ -72,6 +72,37 @@ class LoginAuditTests(TestCase):
         Session.objects.filter(token_hash=hash_token(second["token"])).update(expires_at=dt.datetime.now(tz=UTC) - dt.timedelta(seconds=1))
         self.assertEqual(b.get("/api/v1/auth/me").status_code, 401)
 
+    def test_malformed_empty_provider_error_fails_closed_without_provisioning(self):
+        for error in ("", "   "):
+            with self.subTest(error=repr(error)):
+                # Override the normal provider response for this request.
+                with patch.object(
+                    ZaloPlatformVerifier, "_default_http_get",
+                    return_value=json.dumps({"error": error, "id": "must-not-provision"}).encode()):
+                    response = APIClient().post(
+                        "/api/v1/auth/session",
+                        {"access_token": "audit-zalo-empty-error"}, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data["error"]["details"]["reason"], "provider_response_malformed")
+                self.assertEqual(ProviderIdentity.objects.count(), 0)
+                self.assertEqual(Session.objects.count(), 0)
+                self.assertEqual(get_user_model().objects.filter(username__startswith="zalo_").count(), 0)
+
+    def test_noncanonical_provider_zero_and_booleans_reject_without_provisioning(self):
+        for error in ("+0", "00", True, False):
+            with self.subTest(error=error):
+                with patch.object(
+                    ZaloPlatformVerifier, "_default_http_get",
+                    return_value=json.dumps({"error": error, "id": "must-not-provision"}).encode()):
+                    response = APIClient().post(
+                        "/api/v1/auth/session",
+                        {"access_token": "audit-zalo-noncanonical"}, format="json")
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.data["error"]["details"]["reason"], "provider_rejected")
+                self.assertEqual(ProviderIdentity.objects.count(), 0)
+                self.assertEqual(Session.objects.count(), 0)
+                self.assertEqual(get_user_model().objects.filter(username__startswith="zalo_").count(), 0)
+
     def test_provider_diagnostic_code_is_bounded_numeric_only(self):
         from family_bridge_core.errors import NotAuthenticated
         for code in ["SECRET_CODE_CANARY", "123456789", True]:
