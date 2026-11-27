@@ -51,7 +51,7 @@ class SessionService:
     def __init__(self, *, verifier: IdentityVerifier, app_id: str,
                  clock=None, ttl_seconds: int = SESSION_TTL_SECONDS) -> None:
         self.verifier = verifier
-        self.app_id = str(app_id)
+        self.app_id = str(app_id).strip()
         self.clock = clock
         self.ttl_seconds = ttl_seconds
 

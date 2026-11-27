@@ -32,6 +32,7 @@ as "provider down".
 from __future__ import annotations
 
 import hashlib
+import http.client
 import hmac
 import json
 import re
@@ -93,7 +94,9 @@ class ZaloPlatformVerifier:
             raise TemporarilyUnavailable({"reason": "provider_not_configured"})
         data = self._fetch_token_info(access_token)
         error_code = data.get("error")
-        if error_code:
+        # Zalo uses numeric zero for success; tolerate string forms too.
+        # In particular, "-0" must not become a rejection just because it's a truthy string.
+        if error_code is not None and str(error_code).strip() not in {"", "0", "-0"}:
             code = str(error_code)
             if code == "-216":     # wrong app / token not issued to this app
                 raise InputInvalid({"reason": "wrong_app_id"})
@@ -121,7 +124,8 @@ class ZaloPlatformVerifier:
         subject_text = str(subject)
         if (not subject_text
                 or subject_text != subject_text.strip()
-                or any(ch.isspace() for ch in subject_text)
+                or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
+                       for ch in subject_text)
                 or len(subject_text) > 128):
             raise InputInvalid({"reason": "provider_response_malformed"})
         return VerifiedIdentity(provider="zalo", app_id=self.app_id,
@@ -152,7 +156,7 @@ class ZaloPlatformVerifier:
             # (HTTPError is handled above because it subclasses URLError.)
             raise TemporarilyUnavailable(
                 {"reason": "provider_unreachable"}) from exc
-        except (socket.timeout, TimeoutError, OSError) as exc:
+        except (socket.timeout, TimeoutError, OSError, http.client.HTTPException) as exc:
             # Timeout/transport failure while reading the response body —
             # urllib raises bare socket.timeout (== TimeoutError on 3.10+)
             # from .read(), outside the URLError wrapper. Same verdict: 503,
@@ -162,7 +166,9 @@ class ZaloPlatformVerifier:
             raise TemporarilyUnavailable(
                 {"reason": "provider_unreachable"}) from exc
         try:
-            payload = json.loads(raw.decode("utf-8")[:MAX_RESPONSE_BYTES])
+            if not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES:
+                raise InputInvalid({"reason": "provider_response_malformed"})
+            payload = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError) as exc:
             raise InputInvalid({"reason": "provider_response_malformed"}) from exc
         if not isinstance(payload, dict):
@@ -187,13 +193,18 @@ class ZaloPlatformVerifier:
                 if response.status != 200:
                     raise TemporarilyUnavailable(
                         {"reason": "provider_unreachable"})
-                return response.read(MAX_RESPONSE_BYTES)
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise InputInvalid({"reason": "provider_response_malformed"})
+                return body
         except urllib.error.HTTPError as exc:
             # Zalo signals application errors with 4xx/5xx + JSON body too;
             # read the bounded body so error codes reach the mapper, but a
             # plain unreachable/blocked reply stays a provider error.
             try:
-                body = exc.read(MAX_RESPONSE_BYTES)
+                body = exc.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise TemporarilyUnavailable({"reason": "provider_unreachable"}) from exc
             except Exception:
                 raise TemporarilyUnavailable(
                     {"reason": "provider_unreachable"}) from exc
@@ -203,7 +214,8 @@ class ZaloPlatformVerifier:
                 except (ValueError, UnicodeDecodeError):
                     raise TemporarilyUnavailable(
                         {"reason": "provider_unreachable"}) from exc
-                if isinstance(payload, dict) and payload.get("error"):
+                error = payload.get("error") if isinstance(payload, dict) else None
+                if error is not None and str(error).strip() not in {"", "0", "-0"}:
                     return body
             raise TemporarilyUnavailable({"reason": "provider_unreachable"}) from exc
         # URLError / socket.timeout / OSError are deliberately NOT caught here:

@@ -179,3 +179,52 @@ class LoginOnTransportFailureTests(TestCase):
             service.login_with_zalo_token(access_token="whatever-token")
         self.assertEqual(Session.objects.count(), 0)
         self.assertEqual(ProviderIdentity.objects.count(), 0)
+
+
+class ZaloProviderHardeningRegressionTests(TestCase):
+    def _verifier(self, payload):
+        return ZaloPlatformVerifier(
+            app_id="  " + APP_ID + "  ", app_secret=SECRET,
+            http_get=lambda url, headers=None: payload)
+
+    def test_zero_and_negative_zero_error_values_are_success(self):
+        for error in (0, -0, "0", "-0"):
+            with self.subTest(error=error):
+                identity = self._verifier(json.dumps({"error": error, "id": "subject"}).encode()).verify(access_token="token")
+                self.assertEqual(identity.app_id, APP_ID)
+                self.assertEqual(identity.provider_subject, "subject")
+
+    def test_http_client_exception_maps_to_unreachable(self):
+        import http.client
+        verifier = verifier_with_raising_get(http.client.HTTPException("protocol failure"))
+        with self.assertRaises(TemporarilyUnavailable) as caught:
+            verifier.verify(access_token="any-token")
+        self.assertEqual(caught.exception.details.get("reason"), "provider_unreachable")
+
+    def test_subject_rejects_c0_control_characters(self):
+        for subject in ("sub\x00ject", "sub\x1fject", "sub\x7fject"):
+            with self.subTest(subject=repr(subject)):
+                with self.assertRaises(InputInvalid):
+                    self._verifier(json.dumps({"id": subject}).encode()).verify(access_token="token")
+
+    def test_response_over_limit_is_rejected_without_truncation(self):
+        from ..services.zalo_provider import MAX_RESPONSE_BYTES
+        verifier = self._verifier(b'{"id":"ok"}' + b" " * MAX_RESPONSE_BYTES)
+        with self.assertRaises(InputInvalid):
+            verifier.verify(access_token="token")
+
+    def test_unicode_decimal_provider_code_is_not_retained(self):
+        from family_bridge_core.errors import NotAuthenticated
+        verifier = self._verifier(json.dumps({"error": "???"}).encode())
+        with self.assertRaises(NotAuthenticated) as caught:
+            verifier.verify(access_token="token")
+        self.assertEqual(caught.exception.details, {"reason": "provider_rejected"})
+
+    def test_http_error_body_is_not_exposed_in_exception(self):
+        exc = urllib.error.HTTPError(
+            url="https://graph.zalo.me/v2.0/me", code=400, msg="SECRET_CANARY",
+            hdrs=None, fp=None)
+        verifier = verifier_with_raising_get(exc)
+        with self.assertRaises(TemporarilyUnavailable) as caught:
+            verifier.verify(access_token="any-token")
+        self.assertNotIn("SECRET_CANARY", repr(caught.exception.details))
